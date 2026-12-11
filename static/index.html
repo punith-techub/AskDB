@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AskDB — Ask your database in plain English</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { background: #09090b; color: #f4f4f5; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+  </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col md:flex-row">
+
+  <!-- SIDEBAR -->
+  <aside class="w-full md:w-64 lg:w-72 shrink-0 border-b md:border-b-0 md:border-r border-zinc-800/80 bg-[#0c0c0e] flex flex-col">
+    <div class="p-4 border-b border-zinc-800/80 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <div class="w-6 h-6 rounded-md bg-white text-zinc-950 flex items-center justify-center font-semibold text-xs">A</div>
+        <span class="font-semibold text-sm tracking-tight text-white">AskDB</span>
+      </div>
+      <button id="open-connect-btn" class="text-xs font-medium px-2.5 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-100 transition">
+        + Connect
+      </button>
+    </div>
+
+    <!-- Connected Databases -->
+    <div class="p-3 border-b border-zinc-800/60">
+      <div class="flex items-center justify-between px-1 mb-2">
+        <span class="text-[11px] font-medium text-zinc-500 uppercase tracking-wider">Data source</span>
+        <button id="btn-demo-mode" class="text-[11px] text-zinc-400 hover:text-zinc-200">Demo mode</button>
+      </div>
+      <div id="connections-list" class="space-y-1"></div>
+    </div>
+
+    <!-- Tables List -->
+    <div id="schema-section" class="flex-1 overflow-y-auto p-3 hidden">
+      <div class="flex items-center justify-between px-1 mb-2">
+        <span class="text-[11px] font-medium text-zinc-500 uppercase tracking-wider">Tables</span>
+        <button id="btn-refresh-schema" class="text-[11px] text-zinc-400 hover:text-zinc-200">Refresh</button>
+      </div>
+      <div id="schema-tables" class="space-y-1"></div>
+    </div>
+
+    <!-- Empty Sidebar Hint -->
+    <div id="sidebar-empty" class="flex-1 p-4 flex flex-col justify-center text-center">
+      <p class="text-xs text-zinc-400 mb-3">No database connected. Currently using demo mode.</p>
+      <button id="empty-connect-btn" class="mx-auto text-xs font-medium px-3 py-1.5 rounded-md border border-zinc-700 hover:border-zinc-500 text-zinc-200 transition">
+        Connect Supabase or DB
+      </button>
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 min-w-0 flex flex-col">
+    <div class="max-w-4xl w-full mx-auto px-4 sm:px-8 py-8 space-y-6">
+
+      <!-- Status Line -->
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h1 class="text-lg font-semibold text-white tracking-tight">Ask your data</h1>
+          <p class="text-xs text-zinc-400 mt-0.5" id="status-subtitle">Demo mode — writes and tests queries on sample data</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <button id="btn-scan-db" class="hidden text-xs font-medium px-3 py-1.5 rounded-lg border border-zinc-700 hover:border-zinc-500 hover:bg-zinc-900 text-zinc-200 transition">
+            Scan database
+          </button>
+          <span id="history-badge" class="hidden text-xs text-zinc-400"></span>
+          <button id="btn-clear-history" class="hidden text-xs text-zinc-400 hover:text-white underline">New chat</button>
+        </div>
+      </div>
+
+      <!-- Prompt Box -->
+      <div class="rounded-xl border border-zinc-800 bg-[#111114] focus-within:border-zinc-600 transition">
+        <textarea
+          id="query"
+          rows="3"
+          placeholder="Ask anything in plain English, e.g. 'show me the newest 20 users' or 'count orders by status'"
+          class="w-full bg-transparent px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none resize-none"
+        ></textarea>
+
+        <div class="px-3 py-2.5 border-t border-zinc-800/70 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1 text-xs">
+            <button data-mode="auto" class="mode-btn px-2.5 py-1 rounded-md bg-zinc-800 text-white font-medium">Auto</button>
+            <button data-mode="sql" class="mode-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">SQL</button>
+            <button data-mode="regex" class="mode-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Regex</button>
+            <button data-mode="cron" class="mode-btn px-2.5 py-1 rounded-md text-zinc-400 hover:text-zinc-200">Schedule</button>
+          </div>
+          <button
+            id="submit-btn"
+            class="px-4 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-xs transition disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Run
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Examples -->
+      <div id="quick-prompts" class="flex flex-wrap gap-2"></div>
+
+      <!-- Error -->
+      <div id="error-box" class="hidden rounded-lg border border-red-900/60 bg-red-950/30 px-4 py-3 text-xs text-red-300"></div>
+
+      <!-- Table Preview Panel -->
+      <section id="preview-area" class="hidden rounded-xl border border-zinc-800 bg-[#111114] overflow-hidden">
+        <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+          <div>
+            <span id="preview-title" class="text-sm font-medium text-white"></span>
+            <span id="preview-meta" class="text-xs text-zinc-400 ml-2"></span>
+          </div>
+          <button id="btn-close-preview" class="text-xs text-zinc-400 hover:text-white">Close</button>
+        </div>
+        <div id="preview-table-wrap" class="overflow-x-auto max-h-96"></div>
+      </section>
+
+      <!-- Results Area -->
+      <div id="output-area" class="hidden space-y-6 pt-2">
+
+        <!-- Answer Summary -->
+        <section id="insights-card" class="hidden rounded-xl border border-zinc-800/90 bg-[#111114] p-6 space-y-4">
+          <div id="kpis-grid" class="hidden grid grid-cols-2 sm:grid-cols-4 gap-3 pb-2"></div>
+          <p id="insights-summary" class="text-[15px] text-zinc-100 leading-7"></p>
+          <div id="followups-section" class="hidden pt-4 border-t border-zinc-800/70 space-y-2">
+            <div class="text-[11px] font-medium text-zinc-500 uppercase tracking-wider">Follow-up ideas</div>
+            <div id="followups-wrap" class="flex flex-wrap gap-2"></div>
+          </div>
+        </section>
+
+        <!-- Chart -->
+        <section id="chart-card" class="hidden rounded-xl border border-zinc-800/90 bg-[#111114] p-6">
+          <div id="chart-title" class="text-sm font-medium text-zinc-200 mb-4"></div>
+          <div class="relative h-64">
+            <canvas id="result-chart"></canvas>
+          </div>
+        </section>
+
+        <!-- Results Table / Test Output -->
+        <section class="rounded-xl border border-zinc-800/90 bg-[#111114] overflow-hidden">
+          <div class="px-5 py-3.5 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-sm font-medium text-zinc-100">Results</span>
+              <span id="result-meta" class="text-xs text-zinc-400"></span>
+            </div>
+            <div id="export-controls" class="hidden flex items-center gap-2">
+              <input id="table-filter" type="text" placeholder="Search rows..."
+                class="bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-600 w-40" />
+              <button id="btn-export-csv" class="text-xs px-3 py-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-zinc-300">CSV</button>
+              <button id="btn-export-json" class="text-xs px-3 py-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-zinc-300">JSON</button>
+              <button id="btn-export-md" class="text-xs px-3 py-1.5 rounded-lg border border-zinc-700 hover:bg-zinc-800 text-zinc-300">Report</button>
+            </div>
+          </div>
+          <div id="proof-content"></div>
+        </section>
+
+        <!-- Generated Query & Details (Collapsible for SQL, open for Regex/Schedule) -->
+        <details id="code-details-wrap" class="rounded-xl border border-zinc-800/90 bg-[#111114] overflow-hidden group">
+          <summary class="px-5 py-3.5 flex items-center justify-between gap-2 cursor-pointer select-none hover:bg-zinc-900/40 transition">
+            <div class="flex items-center gap-2.5">
+              <span id="badge-mode" class="text-[11px] font-medium uppercase px-2 py-0.5 rounded bg-zinc-800 text-zinc-200"></span>
+              <span id="code-summary-label" class="text-xs font-medium text-zinc-300">View query &amp; details</span>
+              <span id="badge-verified" class="text-xs text-emerald-400"></span>
+            </div>
+            <span class="text-xs text-zinc-500 group-open:rotate-180 transition">▾</span>
+          </summary>
+
+          <div class="border-t border-zinc-800">
+            <div class="px-5 py-2.5 bg-zinc-950/60 border-b border-zinc-800/70 flex items-center justify-between">
+              <span class="text-[11px] text-zinc-500 uppercase tracking-wider">Generated code</span>
+              <button id="copy-btn" class="text-xs text-zinc-400 hover:text-white">Copy</button>
+            </div>
+            <pre id="code-block" class="p-5 text-xs sm:text-sm font-mono text-zinc-200 overflow-x-auto whitespace-pre-wrap bg-zinc-950/60 leading-relaxed"></pre>
+            <p id="notes-text" class="px-5 py-3 text-xs text-zinc-400 border-t border-zinc-800/70 hidden"></p>
+
+            <div class="p-5 border-t border-zinc-800/70 space-y-4">
+              <div>
+                <div class="text-[11px] font-medium text-zinc-500 uppercase tracking-wider mb-2.5">How it works</div>
+                <div id="explanation-list" class="space-y-2.5"></div>
+              </div>
+              <div class="pt-3 border-t border-zinc-800/70">
+                <div id="steps-summary-label" class="text-[11px] font-medium text-zinc-500 uppercase tracking-wider mb-2">Steps</div>
+                <div id="trace-list" class="space-y-1.5"></div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- CONNECT MODAL -->
+  <div id="connect-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-zinc-800 flex items-center justify-between">
+        <h2 class="text-sm font-semibold text-white">Connect your data</h2>
+        <button id="close-connect-btn" class="text-zinc-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <div class="p-5 space-y-4">
+        <div class="grid grid-cols-3 gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800 text-xs">
+          <button data-tab="supabase" class="conn-tab py-1.5 rounded-md bg-zinc-800 text-white font-medium">Supabase</button>
+          <button data-tab="sql" class="conn-tab py-1.5 rounded-md text-zinc-400 hover:text-white">Postgres / MySQL</button>
+          <button data-tab="upload" class="conn-tab py-1.5 rounded-md text-zinc-400 hover:text-white">Upload file</button>
+        </div>
+
+        <!-- Supabase -->
+        <div id="tab-supabase" class="conn-panel space-y-3">
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Project URL or Project ID</label>
+            <input id="supa-url" type="text" placeholder="https://your-project.supabase.co or lgjwaxitndfazdbgkdij"
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Anon / Publishable Key</label>
+            <input id="supa-key" type="password" placeholder="sb_publishable_... or eyJhbGciOi..."
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Extra table names (optional, comma-separated)</label>
+            <input id="supa-tables" type="text" placeholder="e.g. users, orders"
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Name (optional)</label>
+            <input id="supa-name" type="text" value="Supabase"
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500" />
+          </div>
+          <button id="btn-connect-supa" class="w-full py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-xs transition">
+            Connect Supabase
+          </button>
+        </div>
+
+        <!-- SQL URI -->
+        <div id="tab-sql" class="conn-panel hidden space-y-3">
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Database link</label>
+            <input id="sql-url" type="password" placeholder="postgresql://user:pass@host:5432/dbname"
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Name (optional)</label>
+            <input id="sql-name" type="text" value="My Database"
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500" />
+          </div>
+          <button id="btn-connect-sql" class="w-full py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-xs transition">
+            Connect Database
+          </button>
+          <p class="text-[11px] text-zinc-500">Read-only access. Supports PostgreSQL, MySQL, and SQLite.</p>
+        </div>
+
+        <!-- File Upload -->
+        <div id="tab-upload" class="conn-panel hidden space-y-3">
+          <div>
+            <label class="block text-xs text-zinc-400 mb-1">Choose a CSV, JSON, or SQLite file</label>
+            <input id="file-input" type="file" accept=".csv,.json,.db,.sqlite,.sqlite3"
+              class="w-full text-xs text-zinc-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-zinc-800 file:text-white hover:file:bg-zinc-700" />
+          </div>
+          <button id="btn-upload-file" class="w-full py-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-medium text-xs transition">
+            Load File
+          </button>
+        </div>
+
+        <div id="conn-error" class="hidden text-xs text-red-300 bg-red-950/40 border border-red-900/60 rounded-lg p-2.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let selectedMode = "auto";
+    let activeConnId = null;
+    let connections = [];
+    let history = [];
+    let currentTableData = { columns: [], rows: [] };
+    let chartInstance = null;
+
+    const queryEl = document.getElementById("query");
+    const submitBtn = document.getElementById("submit-btn");
+    const errorBox = document.getElementById("error-box");
+    const outputArea = document.getElementById("output-area");
+    const modal = document.getElementById("connect-modal");
+    const connError = document.getElementById("conn-error");
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    // Modal controls
+    function openModal() {
+      connError.classList.add("hidden");
+      modal.classList.remove("hidden");
+    }
+    function closeModal() {
+      modal.classList.add("hidden");
+    }
+    document.getElementById("open-connect-btn").addEventListener("click", openModal);
+    document.getElementById("empty-connect-btn").addEventListener("click", openModal);
+    document.getElementById("close-connect-btn").addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+
+    // Connector Tabs
+    document.querySelectorAll(".conn-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".conn-tab").forEach((b) => {
+          b.classList.remove("bg-zinc-800", "text-white", "font-medium");
+          b.classList.add("text-zinc-400");
+        });
+        btn.classList.add("bg-zinc-800", "text-white", "font-medium");
+        btn.classList.remove("text-zinc-400");
+        document.querySelectorAll(".conn-panel").forEach((p) => p.classList.add("hidden"));
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.remove("hidden");
+      });
+    });
+
+    // Mode Pills
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedMode = btn.dataset.mode;
+        document.querySelectorAll(".mode-btn").forEach((b) => {
+          b.classList.remove("bg-zinc-800", "text-white", "font-medium");
+          b.classList.add("text-zinc-400");
+        });
+        btn.classList.add("bg-zinc-800", "text-white", "font-medium");
+        btn.classList.remove("text-zinc-400");
+      });
+    });
+
+    function renderQuickPrompts() {
+      const container = document.getElementById("quick-prompts");
+      const activeConn = connections.find((c) => c.conn_id === activeConnId);
+      let prompts;
+      if (activeConn && activeConn.tables.length > 0) {
+        const firstTbl = activeConn.tables[0].name;
+        prompts = [
+          { label: `Latest 20 from ${firstTbl}`, q: `Show me the latest 20 rows from ${firstTbl} and summarize what you see` },
+          { label: "Table counts", q: "How many rows are in each of my main tables?" },
+          { label: "Recent users", q: "Show me real users from my database ordered by newest first" },
+        ];
+      } else {
+        prompts = [
+          { label: "Users who never bought", q: "find all users who signed up last Tuesday but never bought anything" },
+          { label: "Indian phone regex", q: "match Indian mobile numbers starting with +91 or 0 followed by 10 digits starting with 6-9" },
+          { label: "Weekday 9:30 AM schedule", q: "run every weekday at 9:30 AM except December" },
+        ];
+      }
+      container.innerHTML = prompts
+        .map(
+          (p) =>
+            `<button class="example-btn text-xs px-3 py-1 rounded-full border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 transition" data-q="${escapeHtml(p.q)}">${escapeHtml(p.label)}</button>`
+        )
+        .join("");
+      container.querySelectorAll(".example-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          queryEl.value = btn.dataset.q;
+          queryEl.focus();
+        });
+      });
+    }
+
+    async function loadConnections(selectConnId = null) {
+      try {
+        const res = await fetch("/api/connections");
+        const data = await res.json();
+        connections = data.connections || [];
+        if (selectConnId) {
+          activeConnId = selectConnId;
+        } else if (activeConnId && !connections.some((c) => c.conn_id === activeConnId)) {
+          activeConnId = null;
+        } else if (!activeConnId && connections.length > 0) {
+          activeConnId = connections[0].conn_id;
+        }
+        renderConnections();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    function renderConnections() {
+      const listEl = document.getElementById("connections-list");
+      const subtitleEl = document.getElementById("status-subtitle");
+      const schemaSection = document.getElementById("schema-section");
+      const sidebarEmpty = document.getElementById("sidebar-empty");
+      const tablesEl = document.getElementById("schema-tables");
+
+      const activeConn = connections.find((c) => c.conn_id === activeConnId);
+      if (activeConn) {
+        subtitleEl.innerHTML = `<span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 align-middle"></span>Connected to <strong class="text-zinc-200 font-medium">${escapeHtml(activeConn.name)}</strong> (${activeConn.tables.length} tables)`;
+      } else {
+        subtitleEl.textContent = "Demo mode — writes and tests queries on sample data";
+      }
+
+      if (connections.length === 0) {
+        listEl.innerHTML = `<div class="px-2 py-1.5 text-xs text-zinc-500">Demo mode</div>`;
+      } else {
+        listEl.innerHTML = connections
+          .map((c) => {
+            const isActive = c.conn_id === activeConnId;
+            return `
+            <div class="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer transition ${
+              isActive ? "bg-zinc-800 text-white" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+            }" onclick="selectConnection('${c.conn_id}')">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full shrink-0 ${isActive ? "bg-emerald-400" : "bg-zinc-600"}"></span>
+                <span class="truncate font-medium">${escapeHtml(c.name)}</span>
+              </div>
+              <button onclick="event.stopPropagation(); disconnect('${c.conn_id}')" class="opacity-0 group-hover:opacity-100 text-zinc-500 hover:text-red-400 px-1" title="Remove">✕</button>
+            </div>`;
+          })
+          .join("");
+      }
+
+      const scanBtn = document.getElementById("btn-scan-db");
+      if (activeConn) {
+        scanBtn.classList.remove("hidden");
+        schemaSection.classList.remove("hidden");
+        sidebarEmpty.classList.add("hidden");
+        if (activeConn.tables.length === 0) {
+          tablesEl.innerHTML = `<p class="text-xs text-zinc-500 px-2">No tables visible. Check your database permissions.</p>`;
+        } else {
+          tablesEl.innerHTML = activeConn.tables
+            .map(
+              (t) => `
+              <div class="rounded-lg hover:bg-zinc-900/80 transition">
+                <div class="flex items-center justify-between gap-1 px-2.5 py-1.5 text-xs cursor-pointer" onclick="previewTable('${escapeHtml(t.name)}')">
+                  <span class="text-zinc-200 truncate font-mono text-[12px]">${escapeHtml(t.name)}</span>
+                  <span class="text-[11px] text-zinc-500 shrink-0">${t.row_count !== null ? t.row_count : `${t.columns.length} cols`}</span>
+                </div>
+              </div>`
+            )
+            .join("");
+        }
+      } else {
+        scanBtn.classList.add("hidden");
+        schemaSection.classList.add("hidden");
+        sidebarEmpty.classList.remove("hidden");
+      }
+
+      renderQuickPrompts();
+    }
+
+    window.selectConnection = function (id) {
+      activeConnId = id;
+      history = [];
+      updateHistoryUI();
+      renderConnections();
+    };
+
+    window.disconnect = async function (id) {
+      await fetch(`/api/connections/${id}`, { method: "DELETE" });
+      if (activeConnId === id) activeConnId = null;
+      await loadConnections();
+    };
+
+    window.previewTable = async function (table) {
+      if (!activeConnId) return;
+      const previewArea = document.getElementById("preview-area");
+      const titleEl = document.getElementById("preview-title");
+      const metaEl = document.getElementById("preview-meta");
+      const wrapEl = document.getElementById("preview-table-wrap");
+
+      previewArea.classList.remove("hidden");
+      titleEl.textContent = table;
+      metaEl.textContent = "Loading...";
+      wrapEl.innerHTML = "";
+
+      try {
+        const res = await fetch(`/api/connections/${activeConnId}/preview/${encodeURIComponent(table)}?limit=20`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Could not load table");
+        metaEl.textContent = `${data.row_count} rows` + (data.total_count !== null ? ` of ${data.total_count}` : "");
+        wrapEl.innerHTML = buildHtmlTable(data.columns, data.rows);
+      } catch (e) {
+        metaEl.textContent = e.message;
+      }
+    };
+
+    document.getElementById("btn-close-preview").addEventListener("click", () => {
+      document.getElementById("preview-area").classList.add("hidden");
+    });
+
+    document.getElementById("btn-demo-mode").addEventListener("click", () => {
+      activeConnId = null;
+      history = [];
+      updateHistoryUI();
+      renderConnections();
+    });
+
+    document.getElementById("btn-refresh-schema").addEventListener("click", async () => {
+      if (!activeConnId) return;
+      await fetch(`/api/connections/${activeConnId}/refresh`, { method: "POST" });
+      await loadConnections(activeConnId);
+    });
+
+    function showConnError(msg) {
+      connError.textContent = msg;
+      connError.classList.remove("hidden");
+    }
+
+    document.getElementById("btn-connect-supa").addEventListener("click", async () => {
+      connError.classList.add("hidden");
+      const btn = document.getElementById("btn-connect-supa");
+      btn.disabled = true;
+      btn.textContent = "Connecting...";
+      try {
+        const res = await fetch("/api/connections/supabase", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("supa-name").value,
+            url: document.getElementById("supa-url").value,
+            api_key: document.getElementById("supa-key").value,
+            tables: document.getElementById("supa-tables").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Connection failed");
+        history = [];
+        updateHistoryUI();
+        closeModal();
+        await loadConnections(data.connection.conn_id);
+      } catch (e) {
+        showConnError(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Connect Supabase";
+      }
+    });
+
+    document.getElementById("btn-connect-sql").addEventListener("click", async () => {
+      connError.classList.add("hidden");
+      const btn = document.getElementById("btn-connect-sql");
+      btn.disabled = true;
+      btn.textContent = "Connecting...";
+      try {
+        const res = await fetch("/api/connections/sql", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: document.getElementById("sql-name").value,
+            connection_url: document.getElementById("sql-url").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Connection failed");
+        history = [];
+        updateHistoryUI();
+        closeModal();
+        await loadConnections(data.connection.conn_id);
+      } catch (e) {
+        showConnError(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Connect Database";
+      }
+    });
+
+    document.getElementById("btn-upload-file").addEventListener("click", async () => {
+      connError.classList.add("hidden");
+      const fileInput = document.getElementById("file-input");
+      if (!fileInput.files.length) return showConnError("Choose a file first.");
+      const form = new FormData();
+      form.append("file", fileInput.files[0]);
+      const btn = document.getElementById("btn-upload-file");
+      btn.disabled = true;
+      btn.textContent = "Loading...";
+      try {
+        const res = await fetch("/api/connections/upload", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Upload failed");
+        history = [];
+        updateHistoryUI();
+        closeModal();
+        await loadConnections(data.connection.conn_id);
+      } catch (e) {
+        showConnError(e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Load File";
+      }
+    });
+
+    function updateHistoryUI() {
+      const badge = document.getElementById("history-badge");
+      const clearBtn = document.getElementById("btn-clear-history");
+      if (history.length > 0) {
+        badge.textContent = `${history.length} follow-up${history.length > 1 ? "s" : ""}`;
+        badge.classList.remove("hidden");
+        clearBtn.classList.remove("hidden");
+      } else {
+        badge.classList.add("hidden");
+        clearBtn.classList.add("hidden");
+      }
+    }
+
+    document.getElementById("btn-clear-history").addEventListener("click", () => {
+      history = [];
+      updateHistoryUI();
+    });
+
+    queryEl.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") submitBtn.click();
+    });
+
+    submitBtn.addEventListener("click", () => runAgent());
+
+    async function runAgent(overrideQuery = null) {
+      const query = (overrideQuery ?? queryEl.value).trim();
+      if (query.length < 2) return;
+      if (overrideQuery) queryEl.value = overrideQuery;
+
+      errorBox.classList.add("hidden");
+      outputArea.classList.add("hidden");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Running...";
+
+      try {
+        const res = await fetch("/api/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query,
+            mode: selectedMode,
+            connection_id: activeConnId,
+            history: history.slice(-4),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Something went wrong");
+
+        if (data.verification?.verified) {
+          history.push({ query, code: data.result.code });
+          updateHistoryUI();
+        }
+        lastReportData = { query, data };
+        renderResult(data);
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Run";
+      }
+    }
+
+    function buildHtmlTable(columns, rows) {
+      if (!columns.length) return `<p class="p-5 text-xs text-zinc-500">No columns returned.</p>`;
+      const head = columns.map((c) => `<th class="px-4 py-3 font-medium whitespace-nowrap">${escapeHtml(c)}</th>`).join("");
+      const body = rows.length
+        ? rows
+            .map(
+              (r) =>
+                `<tr class="border-t border-zinc-800/60 hover:bg-zinc-900/50">${r
+                  .map((c) => `<td class="px-4 py-3 text-[13px] font-mono text-zinc-200 max-w-xs truncate" title="${escapeHtml(c)}">${escapeHtml(c === null || c === undefined ? "—" : typeof c === "object" ? JSON.stringify(c) : c)}</td>`)
+                  .join("")}</tr>`
+            )
+            .join("")
+        : `<tr><td class="px-4 py-6 text-sm text-zinc-500 text-center" colspan="${columns.length}">No matching rows found</td></tr>`;
+      return `<table class="w-full text-left"><thead class="bg-zinc-950/60 text-[11px] text-zinc-400 uppercase tracking-wider"><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+
+    function renderFilteredTable() {
+      const q = document.getElementById("table-filter").value.trim().toLowerCase();
+      const filtered = q
+        ? currentTableData.rows.filter((r) => r.some((cell) => String(cell ?? "").toLowerCase().includes(q)))
+        : currentTableData.rows;
+      document.getElementById("sql-table-container").innerHTML = buildHtmlTable(currentTableData.columns, filtered);
+    }
+
+    document.getElementById("table-filter").addEventListener("input", renderFilteredTable);
+
+    document.getElementById("btn-export-csv").addEventListener("click", () => {
+      const { columns, rows } = currentTableData;
+      const csvRows = [columns, ...rows].map((r) =>
+        r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")
+      );
+      downloadFile(csvRows.join("\n"), "results.csv", "text/csv");
+    });
+
+    document.getElementById("btn-export-json").addEventListener("click", () => {
+      const { columns, rows } = currentTableData;
+      const objects = rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]])));
+      downloadFile(JSON.stringify(objects, null, 2), "results.json", "application/json");
+    });
+
+    let lastReportData = null;
+
+    document.getElementById("btn-scan-db").addEventListener("click", async () => {
+      if (!activeConnId) return;
+      const scanBtn = document.getElementById("btn-scan-db");
+      errorBox.classList.add("hidden");
+      outputArea.classList.add("hidden");
+      scanBtn.disabled = true;
+      scanBtn.textContent = "Scanning...";
+      try {
+        const res = await fetch(`/api/connections/${activeConnId}/audit`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Scan failed");
+        lastReportData = { query: "Database health scan", data };
+        renderResult(data);
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.classList.remove("hidden");
+      } finally {
+        scanBtn.disabled = false;
+        scanBtn.textContent = "Scan database";
+      }
+    });
+
+    document.getElementById("btn-export-md").addEventListener("click", () => {
+      if (!lastReportData) return;
+      const { query, data } = lastReportData;
+      const { columns, rows } = currentTableData;
+      const lines = [`# Data Report`, `**Question:** ${query}`, ""];
+      if (data.insights?.kpis?.length) {
+        lines.push("## Key Metrics");
+        data.insights.kpis.forEach((k) => lines.push(`- **${k.label}:** ${k.value}`));
+        lines.push("");
+      }
+      if (data.insights?.summary) {
+        lines.push("## Answer", data.insights.summary, "");
+      }
+      lines.push("## SQL Query", "```sql", data.result.code, "```", "");
+      if (columns.length && rows.length) {
+        lines.push("## Results", `| ${columns.join(" | ")} |`, `| ${columns.map(() => "---").join(" | ")} |`);
+        rows.slice(0, 50).forEach((r) => lines.push(`| ${r.map((v) => String(v ?? "—").replace(/\|/g, "\\|")).join(" | ")} |`));
+      }
+      downloadFile(lines.join("\n"), "report.md", "text/markdown");
+    });
+
+    function downloadFile(content, filename, mime) {
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+    }
+
+    document.getElementById("copy-btn").addEventListener("click", () => {
+      navigator.clipboard.writeText(document.getElementById("code-block").textContent);
+      const btn = document.getElementById("copy-btn");
+      btn.textContent = "Copied";
+      setTimeout(() => (btn.textContent = "Copy"), 1500);
+    });
+
+    function renderResult(data) {
+      const { result, verification, insights, trace, model_used } = data;
+
+      // Steps (collapsible)
+      const steps = trace || [];
+      document.getElementById("steps-summary-label").textContent =
+        `Steps (${steps.length})` + (model_used ? ` · ${model_used}` : "");
+      document.getElementById("trace-list").innerHTML = steps
+        .map((t) => `<div class="text-xs text-zinc-400"><span class="text-zinc-200 font-medium">${escapeHtml(t.step)}:</span> ${escapeHtml(t.detail)}</div>`)
+        .join("");
+
+      // Summary + Chart
+      const insightsCard = document.getElementById("insights-card");
+      const chartCard = document.getElementById("chart-card");
+      if (chartInstance) {
+        chartInstance.destroy();
+        chartInstance = null;
+      }
+
+      if (insights) {
+        insightsCard.classList.remove("hidden");
+        const kpisGrid = document.getElementById("kpis-grid");
+        const kpis = insights.kpis || [];
+        if (kpis.length > 0) {
+          kpisGrid.classList.remove("hidden");
+          kpisGrid.innerHTML = kpis
+            .map(
+              (k) => `
+              <div class="rounded-lg bg-zinc-950/70 border border-zinc-800/80 px-3.5 py-2.5">
+                <div class="text-[11px] text-zinc-400 truncate">${escapeHtml(k.label)}</div>
+                <div class="text-base font-semibold text-white mt-0.5 truncate">${escapeHtml(k.value)}</div>
+              </div>`
+            )
+            .join("");
+        } else {
+          kpisGrid.classList.add("hidden");
+        }
+        document.getElementById("insights-summary").textContent = insights.summary;
+        const fuSection = document.getElementById("followups-section");
+        const fuWrap = document.getElementById("followups-wrap");
+        const suggestions = insights.follow_up_suggestions || [];
+        if (suggestions.length > 0) {
+          fuSection.classList.remove("hidden");
+          fuWrap.innerHTML = suggestions
+            .map((s) => `<button class="followup-chip text-xs px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white transition text-left">${escapeHtml(s)}</button>`)
+            .join("");
+          fuWrap.querySelectorAll(".followup-chip").forEach((b) => {
+            b.addEventListener("click", () => runAgent(b.textContent));
+          });
+        } else {
+          fuSection.classList.add("hidden");
+        }
+
+        if (insights.chart && insights.chart.labels.length >= 2) {
+          chartCard.classList.remove("hidden");
+          document.getElementById("chart-title").textContent = insights.chart.title;
+          const ctx = document.getElementById("result-chart").getContext("2d");
+          chartInstance = new Chart(ctx, {
+            type: insights.chart.type,
+            data: {
+              labels: insights.chart.labels,
+              datasets: [{
+                label: insights.chart.dataset_label || "Value",
+                data: insights.chart.values,
+                backgroundColor: ["#e4e4e7", "#a1a1aa", "#71717a", "#52525b", "#3f3f46"],
+                borderColor: "#f4f4f5",
+                borderWidth: 1.5,
+                tension: 0.3,
+              }],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { labels: { color: "#a1a1aa" } } },
+              scales: insights.chart.type === "doughnut" ? {} : {
+                x: { ticks: { color: "#71717a" }, grid: { color: "rgba(255,255,255,0.05)" } },
+                y: { ticks: { color: "#71717a" }, grid: { color: "rgba(255,255,255,0.05)" } },
+              },
+            },
+          });
+        } else {
+          chartCard.classList.add("hidden");
+        }
+      } else {
+        insightsCard.classList.add("hidden");
+        chartCard.classList.add("hidden");
+      }
+
+      // Code + Breakdown (auto-open for Regex/Schedule, collapsed for SQL so data stays front-and-center)
+      const codeDetails = document.getElementById("code-details-wrap");
+      codeDetails.open = result.mode !== "sql";
+      document.getElementById("code-summary-label").textContent =
+        result.mode === "sql" ? "View SQL query & how it works" : "Code & how it works";
+      document.getElementById("badge-mode").textContent = result.mode === "cron" ? "Schedule" : result.mode;
+      document.getElementById("badge-verified").textContent = verification.verified ? "✓ Tested" : "⚠ Issue";
+      document.getElementById("badge-verified").className = verification.verified ? "text-xs text-emerald-400" : "text-xs text-amber-400";
+      document.getElementById("code-block").textContent = result.code;
+
+      const notesEl = document.getElementById("notes-text");
+      if (result.notes) {
+        notesEl.textContent = result.notes;
+        notesEl.classList.remove("hidden");
+      } else {
+        notesEl.classList.add("hidden");
+      }
+
+      document.getElementById("explanation-list").innerHTML = result.explanation
+        .map(
+          (item) => `
+          <div class="flex flex-col sm:flex-row sm:items-baseline gap-1 sm:gap-3 text-xs">
+            <code class="font-mono text-zinc-200 bg-zinc-950 px-2 py-0.5 rounded border border-zinc-800 shrink-0">${escapeHtml(item.token)}</code>
+            <span class="text-zinc-400">${escapeHtml(item.meaning)}</span>
+          </div>`
+        )
+        .join("");
+
+      // Results Table / Regex / Schedule
+      const proofEl = document.getElementById("proof-content");
+      const metaEl = document.getElementById("result-meta");
+      const exportControls = document.getElementById("export-controls");
+
+      if (verification.error && !verification.verified) {
+        exportControls.classList.add("hidden");
+        metaEl.textContent = "";
+        proofEl.innerHTML = `<div class="p-4 text-xs text-red-300">${escapeHtml(verification.error)}</div>`;
+      } else if (result.mode === "sql") {
+        const { columns = [], rows = [], row_count = 0, total_count, latency_ms, source_note, is_live } = verification.details;
+        currentTableData = { columns, rows };
+        document.getElementById("table-filter").value = "";
+        exportControls.classList.remove("hidden");
+
+        metaEl.textContent = `${row_count} row${row_count === 1 ? "" : "s"}` + (total_count !== null && total_count !== undefined ? ` of ${total_count}` : "") + (latency_ms !== undefined ? ` · ${latency_ms}ms` : "") + (!is_live ? " (sample data)" : "");
+
+        const noteHtml = source_note ? `<div class="px-4 py-2 text-xs text-zinc-400 border-b border-zinc-800/70">${escapeHtml(source_note)}</div>` : "";
+        proofEl.innerHTML = `
+          ${noteHtml}
+          <div id="sql-table-container" class="overflow-x-auto max-h-96 overflow-y-auto">
+            ${buildHtmlTable(columns, rows)}
+          </div>`;
+      } else if (result.mode === "regex") {
+        exportControls.classList.add("hidden");
+        const cases = verification.details.cases || [];
+        metaEl.textContent = `${cases.length} test cases`;
+        proofEl.innerHTML = `<div class="p-4 space-y-2">${cases
+          .map((c) => {
+            let display = escapeHtml(c.input);
+            if (c.expected && c.span && c.span.length === 2) {
+              const [s, e] = c.span;
+              display =
+                escapeHtml(c.input.slice(0, s)) +
+                `<mark class="bg-emerald-500/25 text-emerald-200 px-0.5 rounded">${escapeHtml(c.input.slice(s, e))}</mark>` +
+                escapeHtml(c.input.slice(e));
+            }
+            return `
+            <div class="flex items-center justify-between gap-3 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs font-mono">
+              <span class="text-zinc-200 truncate">${display}</span>
+              <span class="shrink-0 text-[11px] ${c.expected ? "text-emerald-400" : "text-zinc-500"}">
+                ${c.expected ? "Matches" : "Ignored"}
+              </span>
+            </div>`;
+          })
+          .join("")}</div>`;
+      } else if (result.mode === "cron") {
+        exportControls.classList.add("hidden");
+        const runs = verification.details.next_runs || [];
+        metaEl.textContent = result.cron_test?.summary || "Next 5 runs";
+        proofEl.innerHTML = `<ul class="p-4 space-y-1.5 font-mono text-xs text-zinc-300">
+          ${runs.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}
+        </ul>`;
+      }
+
+      outputArea.classList.remove("hidden");
+    }
+
+    loadConnections();
+  </script>
+</body>
+</html>
